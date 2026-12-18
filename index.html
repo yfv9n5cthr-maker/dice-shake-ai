@@ -209,11 +209,14 @@ function contact(d, r, n, pen, it, cb, pt) {
 }
 
 function step(d, g, dt, cb) {
+  g = window.DiceIntelligence ? window.DiceIntelligence.sanitizeAcceleration(g, G) :
+    (Array.isArray(g) && g.length === 3 && g.every(Number.isFinite) ? g : [0, -G, 0]);
   d.v[0] += g[0]*dt; d.v[1] += g[1]*dt; d.v[2] += g[2]*dt;
   d.p[0] += d.v[0]*dt; d.p[1] += d.v[1]*dt; d.p[2] += d.v[2]*dt;
   const dq = qmul([0, d.w[0], d.w[1], d.w[2]], d.q);
   for (let i = 0; i < 4; i++) d.q[i] += .5 * dt * dq[i];
-  const qn = Math.hypot(...d.q); for (let i = 0; i < 4; i++) d.q[i] /= qn;
+  d.q = window.DiceIntelligence ? window.DiceIntelligence.normalizeQuaternion(d.q) :
+    (Number.isFinite(Math.hypot(...d.q)) && Math.hypot(...d.q) > 1e-12 ? d.q.map(v => v / Math.hypot(...d.q)) : [1, 0, 0, 0]);
   for (let it = 0; it < 4; it++) {
     for (const lv of VERTS) {
       const r = qrot(d.q, lv), px = d.p[0]+r[0], py = d.p[1]+r[1], pz = d.p[2]+r[2], pt = [px, py, pz];
@@ -682,7 +685,7 @@ function analyseCam() {
     $('camEss').textContent = 'eff. sims ' + Math.round(ess);
     $('camNote').textContent = 'Dit percentage is relatief modelgewicht binnen deze 128 simulaties, geen gemeten of gekalibreerde winkans. De uitkomst hangt af van de simulatie-aannames, sensor-/geluidskwaliteit en de opname.';
     drawCam(env, za, topSim.ct, dur, nb);
-    const motion = window.DiceIntelligence?.analyzeMotionFrames(cm.samples, { expectedFps: 60 });
+    const motion = window.DiceIntelligence?.analyzeMotionFrames(cm.samples.map(s => ({ ...s, cx: s.cx * CAMW, cy: s.cy * CAMH })), { expectedFps: 60, motionThreshold: 2 });
     const fpsText = motion?.measuredFps ? motion.measuredFps.toFixed(0) + ' fps' : 'fps onbekend';
     $('camNote').textContent += ' Slow-motion analyse: ' + fpsText + ', pieksnelheid ' + (motion?.peakSpeedPxPerSecond?.toFixed(1) || 'n.v.t.') + ' px/s, bewegingsduur ' + (motion?.motionDurationSeconds?.toFixed(2) || 'n.v.t.') + ' s. Dit is beeldbewegingsanalyse, geen reconstructie van de dobbelsteenoriëntatie.';
     camHint('klaar · ' + cm.samples.length + ' beeldjes, ' + fpsText + ', ' + env.filter(v => v > 0).length + ' geluidspieken geanalyseerd');
