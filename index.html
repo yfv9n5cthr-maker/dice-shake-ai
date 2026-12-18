@@ -119,6 +119,15 @@ button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
     <div class="ph">Laatste worpen<span class="r" id="histLbl"></span></div>
     <div class="hist" id="hist"></div>
   </section>
+  <section class="panel">
+    <div class="ph">ZELFLERENDE WORPHISTORIE<span class="r" id="learnCount">0 geregistreerde worpen</span></div>
+    <div style="padding:10px;font:11px/1.5 var(--mono);color:var(--mute)" id="learnStats">Registreer de uitkomst van een echte dobbelsteenworp.</div>
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:5px;padding:0 10px 10px" id="actualFaces">
+      <button data-face="1">1</button><button data-face="2">2</button><button data-face="3">3</button><button data-face="4">4</button><button data-face="5">5</button><button data-face="6">6</button>
+    </div>
+    <div style="padding:0 10px 10px"><button id="bExport" style="width:100%">Exporteer geregistreerde worpen (JSON)</button></div>
+  </section>
+  </section>
 
   <p class="note">Tip: sleep over de 3D-weergave om te draaien. Zet de app op je beginscherm via Safari → Deel → "Zet op beginscherm".</p>
 </div>
@@ -141,6 +150,7 @@ button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
   </div>
 </div>
 
+<script type="module" src="dice-intelligence.mjs"></script>
 <script>
 'use strict';
 /* ───────── fysica ───────── */
@@ -324,6 +334,7 @@ function finishRun() {
   mode = 'idle';
   $('result').textContent = run.result; $('result').classList.add('on');
   hist.push(run.result); hist = hist.slice(-24); renderHist();
+
   try { localStorage.setItem('dice-hist', JSON.stringify(hist)); } catch (e) {}
   $('bShake').disabled = false; $('bPhone').disabled = false; $('bBatch').disabled = false;
   setStatus('boven: ' + run.result);
@@ -535,6 +546,30 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+function renderLearningStats() {
+  const store=window.DiceIntelligence?.readOutcomeStore(localStorage.getItem('dice-outcomes'));
+  if(!store)return;
+  const report=window.DiceIntelligence.summarizeOutcomes(store);
+  $('learnCount').textContent=report.total+' geregistreerde worpen';
+  $('learnStats').textContent=report.total
+    ? 'Werkelijk geregistreerde frequenties: '+report.faces.map((f,i)=>(i+1)+': '+f.observedPercent.toFixed(1)+'%').join(' · ')+
+      '. Laplace-smoothing (beschrijvend): '+report.faces.map((f,i)=>(i+1)+': '+f.smoothedPercent.toFixed(1)+'%').join(' · ')+
+      '. Wilson 95%-intervallen staan in de export. Historische data, geen voorspelling.'
+    : 'Registreer de uitkomst van een echte dobbelsteenworp.';
+}
+$('actualFaces').addEventListener('click',event=>{
+  const button=event.target.closest('button[data-face]');
+  if(!button||!window.DiceIntelligence)return;
+  const face=Number(button.dataset.face);
+  const records=window.DiceIntelligence.recordOutcome(
+    window.DiceIntelligence.readOutcomeStore(localStorage.getItem('dice-outcomes')),
+    {face,method:'actual-observation'}
+  );
+  try{localStorage.setItem('dice-outcomes',JSON.stringify(records));}catch(e){}
+  renderLearningStats();
+});
+$('bExport').onclick=()=>{const blob=new Blob([localStorage.getItem('dice-outcomes')||'[]'],{type:'application/json'});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='dice-shake-outcomes.json';a.click();URL.revokeObjectURL(url);};
+window.addEventListener('DOMContentLoaded',renderLearningStats);
 /* ───────── events ───────── */
 $('bShake').onclick = () => { ensureAudio(); startRun('auto'); };
 $('bPhone').onclick = phoneShake;
@@ -549,7 +584,7 @@ $('stage').addEventListener('pointercancel', () => drag = null);
 
 
 /* ───────── film de beker ───────── */
-const CAMW = 80, CAMH = 60;
+const CAMW = 120, CAMH = 90;
 const cm = { stream: null, an: null, buf: null, rec: false, t0: 0, samples: [], aud: [], timer: null, prev: null, lastF: 0, busy: false, result: null };
 const cmCv = document.createElement('canvas'); cmCv.width = CAMW; cmCv.height = CAMH;
 const cmCtx = cmCv.getContext('2d', { willReadFrequently: true });
@@ -560,7 +595,7 @@ async function openCam() {
   camEl.hidden = false; $('camRes').hidden = true; camHint('camera starten…');
   try {
     cm.stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60, min: 30 } },
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     vid.srcObject = cm.stream; await vid.play().catch(() => {});
     if (cm.stream.getAudioTracks().length && actx) {
@@ -579,7 +614,7 @@ function camTick() {
   const now = performance.now(), t = (now - cm.t0) / 1000;
   if (t > 8) { stopRec(); return; }
   if (cm.an) { cm.an.getFloatTimeDomainData(cm.buf); let s = 0; for (let i = 0; i < cm.buf.length; i++) s += cm.buf[i] * cm.buf[i]; cm.aud.push([t, Math.sqrt(s / cm.buf.length)]); }
-  if (now - cm.lastF >= 33 && vid.videoWidth) {
+  if (now - cm.lastF >= 16.67 && vid.videoWidth) {
     cm.lastF = now; cmCtx.drawImage(vid, 0, 0, CAMW, CAMH);
     const d = cmCtx.getImageData(0, 0, CAMW, CAMH).data, g = new Uint8Array(CAMW * CAMH);
     for (let i = 0; i < g.length; i++) g[i] = (d[i*4] * 3 + d[i*4+1] * 6 + d[i*4+2]) / 10;
@@ -607,7 +642,7 @@ function analyseCam() {
   const dur = Math.min(8, cm.samples.length ? cm.samples[cm.samples.length - 1].t : 0);
   if (S.length < 8 || dur < 1.2) { camHint('Te weinig beweging gezien. Film de beker dichterbij, houd de telefoon stil en schud goed.'); return; }
   cm.busy = true; $('camRec').disabled = true; camHint('analyseren\u2026');
-  const FS = 30, N = Math.floor(dur * FS) + 2;
+  const FS = 60, N = Math.floor(dur * FS) + 2;
   const cx = new Float32Array(N), cy = new Float32Array(N); let j = 0;
   for (let i = 0; i < N; i++) {
     const t = i / FS; while (j < S.length - 2 && S[j+1].t < t) j++;
@@ -647,7 +682,10 @@ function analyseCam() {
     $('camEss').textContent = 'eff. sims ' + Math.round(ess);
     $('camNote').textContent = 'Dit percentage is relatief modelgewicht binnen deze 128 simulaties, geen gemeten of gekalibreerde winkans. De uitkomst hangt af van de simulatie-aannames, sensor-/geluidskwaliteit en de opname.';
     drawCam(env, za, topSim.ct, dur, nb);
-    camHint('klaar \u00b7 ' + cm.samples.length + ' beeldjes, ' + env.filter(v => v > 0).length + ' geluidspieken geanalyseerd');
+    const motion = window.DiceIntelligence?.analyzeMotionFrames(cm.samples, { expectedFps: 60 });
+    const fpsText = motion?.measuredFps ? motion.measuredFps.toFixed(0) + ' fps' : 'fps onbekend';
+    $('camNote').textContent += ' Slow-motion analyse: ' + fpsText + ', pieksnelheid ' + (motion?.peakSpeedPxPerSecond?.toFixed(1) || 'n.v.t.') + ' px/s, bewegingsduur ' + (motion?.motionDurationSeconds?.toFixed(2) || 'n.v.t.') + ' s. Dit is beeldbewegingsanalyse, geen reconstructie van de dobbelsteenoriëntatie.';
+    camHint('klaar · ' + cm.samples.length + ' beeldjes, ' + fpsText + ', ' + env.filter(v => v > 0).length + ' geluidspieken geanalyseerd');
     cm.busy = false; $('camRec').disabled = false;
   })();
 }
