@@ -60,6 +60,17 @@ button[disabled]{opacity:.45}
 button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
 .hist{display:flex;gap:6px;flex-wrap:wrap;min-height:30px;padding:8px 10px}
 .chip{font:700 14px var(--sans);min-width:30px;text-align:center;padding:4px 8px;border-radius:8px;background:#fffaf0;border:1px solid var(--line)}
+.primary.cam{background:var(--orange);border-color:var(--orange);color:#fff}
+#cam{position:fixed;inset:0;z-index:20;background:var(--bg);overflow:auto;padding:max(12px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+#cam[hidden]{display:none}
+.camtop{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;max-width:560px;margin-inline:auto}
+.camtop button{padding:8px 14px;font-size:14px}
+.camin{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:10px}
+#vid{width:100%;height:min(62vh,420px);object-fit:cover;border-radius:12px;background:#000;display:block}
+#camHint{font:12px/1.5 var(--mono);color:var(--mute);min-height:36px}
+.camres{padding:10px}
+.guess{font:800 44px var(--sans);letter-spacing:-.02em;margin:4px 0}
+.guess small{font:12px var(--mono);color:var(--mute);font-weight:400;margin-left:8px}
 .note{font:11px/1.5 var(--mono);color:var(--mute);margin:2px 2px 0}
 </style>
 </head>
@@ -96,6 +107,7 @@ button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
   </section>
 
   <div class="controls">
+    <button class="primary cam" id="bCam">Film de beker (AI-gok)</button>
     <button class="primary" id="bShake">Schud de beker</button>
     <button id="bPhone">Schud met telefoon</button>
     <button id="bBatch">128 sims</button>
@@ -109,6 +121,24 @@ button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
   </section>
 
   <p class="note">Tip: sleep over de 3D-weergave om te draaien. Zet de app op je beginscherm via Safari → Deel → "Zet op beginscherm".</p>
+</div>
+
+<div id="cam" hidden>
+  <div class="camtop"><b>FILM DE BEKER</b><button id="camClose">Sluit</button></div>
+  <div class="camin">
+    <video id="vid" playsinline muted autoplay></video>
+    <div id="camHint"></div>
+    <button class="primary" id="camRec" style="grid-column:auto">Start opname</button>
+    <section class="panel camres" id="camRes" hidden>
+      <div class="probs" style="position:static;background:none;border:0;padding:0">
+        <div class="hd" style="display:flex;justify-content:space-between;font:10.5px var(--mono);color:var(--mute)"><span>kans per getal · 128 sims gewogen op geluid</span><span id="camEss"></span></div>
+        <div class="row" id="camRow" style="display:grid;grid-template-columns:repeat(6,1fr);text-align:center"></div>
+      </div>
+      <div class="guess" id="camGuess"></div>
+      <div style="height:80px"><canvas id="cCam"></canvas></div>
+      <p class="note" id="camNote"></p>
+    </section>
+  </div>
 </div>
 
 <script>
@@ -212,10 +242,11 @@ function makeRun(seed, src) {
   return { rng, die, src: src || makeShake(rng), t: 0, contacts: [], still: 0, kicks: 0, done: false, result: 0, seed };
 }
 function advance(run, cb) {
-  const g = run.t < SHAKE_T ? run.src(run.t) : [0, -G, 0];
+  const SHT = run.shakeT || SHAKE_T;
+  const g = run.t < SHT ? run.src(run.t) : [0, -G, 0];
   step(run.die, g, DT, cb);
   run.t += DT;
-  if (run.t > SHAKE_T + 0.3) {
+  if (run.t > SHT + 0.3) {
     const d = run.die;
     if (Math.hypot(...d.v) < .03 && Math.hypot(...d.w) < .6) run.still += DT; else run.still = 0;
     if (run.still > .4) {
@@ -223,7 +254,7 @@ function advance(run, cb) {
       if (r.dot > .985 || run.kicks >= 6) { run.done = true; run.result = r.v; }
       else { run.kicks++; d.v[0] += (run.rng() - .5) * .3; d.v[1] += .4; d.w[0] += (run.rng() - .5) * 12; d.w[2] += (run.rng() - .5) * 12; run.still = 0; }
     }
-    if (run.t > SHAKE_T + 8) { run.done = true; run.result = topFace(run.die, [0, 1, 0]).v; }
+    if (run.t > SHT + 8) { run.done = true; run.result = topFace(run.die, [0, 1, 0]).v; }
   }
 }
 
@@ -478,6 +509,123 @@ $('stage').addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.cl
 $('stage').addEventListener('pointermove', e => { if (!drag) return; cam.az = drag.az + (e.clientX - drag.x) * .01; cam.el = Math.max(.05, Math.min(1.45, drag.el + (e.clientY - drag.y) * .008)); });
 $('stage').addEventListener('pointerup', () => drag = null);
 $('stage').addEventListener('pointercancel', () => drag = null);
+
+
+/* ───────── film de beker ───────── */
+const CAMW = 80, CAMH = 60;
+const cm = { stream: null, an: null, buf: null, rec: false, t0: 0, samples: [], aud: [], timer: null, prev: null, lastF: 0, busy: false, result: null };
+const cmCv = document.createElement('canvas'); cmCv.width = CAMW; cmCv.height = CAMH;
+const cmCtx = cmCv.getContext('2d', { willReadFrequently: true });
+const camEl = $('cam'), vid = $('vid');
+function camHint(t) { $('camHint').textContent = t; }
+async function openCam() {
+  ensureAudio();
+  camEl.hidden = false; $('camRes').hidden = true; camHint('camera starten…');
+  try {
+    cm.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    vid.srcObject = cm.stream; await vid.play().catch(() => {});
+    if (cm.stream.getAudioTracks().length && actx) {
+      const src = actx.createMediaStreamSource(cm.stream);
+      cm.an = actx.createAnalyser(); cm.an.fftSize = 1024; src.connect(cm.an); cm.buf = new Float32Array(1024);
+    }
+    camHint('Zet je telefoon stabiel (leun hem ergens tegenaan), film de dichte beker van opzij en druk op Start. Schud 3\u20135 seconden en zet de beker neer.');
+  } catch (e) { camHint('Camera/microfoon niet beschikbaar (' + (e.name || e) + '). Geef toestemming in Safari en probeer opnieuw.'); }
+}
+function closeCam() {
+  if (cm.rec) { clearInterval(cm.timer); cm.rec = false; }
+  if (cm.stream) cm.stream.getTracks().forEach(t => t.stop());
+  cm.stream = null; cm.an = null; camEl.hidden = true; $('camRec').textContent = 'Start opname';
+}
+function camTick() {
+  const now = performance.now(), t = (now - cm.t0) / 1000;
+  if (t > 8) { stopRec(); return; }
+  if (cm.an) { cm.an.getFloatTimeDomainData(cm.buf); let s = 0; for (let i = 0; i < cm.buf.length; i++) s += cm.buf[i] * cm.buf[i]; cm.aud.push([t, Math.sqrt(s / cm.buf.length)]); }
+  if (now - cm.lastF >= 33 && vid.videoWidth) {
+    cm.lastF = now; cmCtx.drawImage(vid, 0, 0, CAMW, CAMH);
+    const d = cmCtx.getImageData(0, 0, CAMW, CAMH).data, g = new Uint8Array(CAMW * CAMH);
+    for (let i = 0; i < g.length; i++) g[i] = (d[i*4] * 3 + d[i*4+1] * 6 + d[i*4+2]) / 10;
+    if (cm.prev) {
+      let n = 0, sx = 0, sy = 0, mn = CAMW, mx = 0;
+      for (let y = 0; y < CAMH; y++) for (let x = 0; x < CAMW; x++) {
+        if (Math.abs(g[y*CAMW+x] - cm.prev[y*CAMW+x]) > 28) { n++; sx += x; sy += y; if (x < mn) mn = x; if (x > mx) mx = x; }
+      }
+      cm.samples.push({ t, n, cx: n ? sx / n / CAMW : 0, cy: n ? sy / n / CAMH : 0, w: n ? (mx - mn + 1) / CAMW : 0 });
+      if (cm.samples.length % 4 === 0) camHint('opname ' + t.toFixed(1) + ' s \u00b7 beweging ' + Math.min(100, Math.round(n / 48)) + '% \u00b7 geluid ' + '\u25ae'.repeat(Math.min(12, Math.round((cm.aud.length ? cm.aud[cm.aud.length-1][1] : 0) * 60))));
+    }
+    cm.prev = g;
+  }
+}
+function startRec() {
+  if (!cm.stream || cm.busy) return;
+  cm.samples = []; cm.aud = []; cm.prev = null; cm.t0 = performance.now(); cm.rec = true; $('camRes').hidden = true;
+  $('camRec').textContent = 'Stop opname'; cm.timer = setInterval(camTick, 10);
+}
+function stopRec() {
+  if (!cm.rec) return; clearInterval(cm.timer); cm.rec = false; $('camRec').textContent = 'Start opname'; analyseCam();
+}
+function analyseCam() {
+  const S = cm.samples.filter(s => s.n >= 12);
+  const dur = Math.min(8, cm.samples.length ? cm.samples[cm.samples.length - 1].t : 0);
+  if (S.length < 8 || dur < 1.2) { camHint('Te weinig beweging gezien. Film de beker dichterbij, houd de telefoon stil en schud goed.'); return; }
+  cm.busy = true; $('camRec').disabled = true; camHint('analyseren\u2026');
+  const FS = 30, N = Math.floor(dur * FS) + 2;
+  const cx = new Float32Array(N), cy = new Float32Array(N); let j = 0;
+  for (let i = 0; i < N; i++) {
+    const t = i / FS; while (j < S.length - 2 && S[j+1].t < t) j++;
+    const a = S[j], b = S[Math.min(j + 1, S.length - 1)], u = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
+    cx[i] = a.cx + (b.cx - a.cx) * u; cy[i] = a.cy + (b.cy - a.cy) * u;
+  }
+  const sm = (a, k) => { const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) { let s = 0, c = 0; for (let d = -k; d <= k; d++) { const q = a[i+d]; if (q !== undefined) { s += q; c++; } } o[i] = s / c; } return o; };
+  const wm = S.map(s => s.w).sort((a, b) => a - b)[S.length >> 1], mpp = 0.07 / Math.max(.1, Math.min(.6, wm));
+  const px = sm(cx, 2), py = sm(cy, 2), ax = new Float32Array(N), ay = new Float32Array(N);
+  for (let i = 1; i < N - 1; i++) { ax[i] = (px[i+1] - 2*px[i] + px[i-1]) * mpp * FS * FS; ay[i] = (py[i+1] - 2*py[i] + py[i-1]) * mpp * FS * FS; }
+  const cl = v => Math.max(-70, Math.min(70, v)), axs = sm(ax, 1).map(cl), ays = sm(ay, 1).map(cl);
+  // audio-onsets
+  const BIN = .025, nb = Math.ceil(dur / BIN), env = new Float32Array(nb); let pr = 0;
+  for (const [t, r] of cm.aud) { const b = Math.floor(t / BIN); if (b < nb) env[b] = Math.max(env[b], Math.max(0, r - pr)); pr = r * .5 + pr * .5; }
+  const zn = a => { let m = 0, v = 0; for (const x of a) m += x; m /= a.length; for (const x of a) v += (x - m) ** 2; const sd = Math.sqrt(v / a.length) || 1; return Float32Array.from(a, x => (x - m) / sd); };
+  const za = zn(env), sims = [], counts = [0,0,0,0,0,0], base = Date.now() % 100000; let i = 0;
+  (function chunk() {
+    const t0 = performance.now();
+    while (i < 128 && performance.now() - t0 < 25) {
+      const rp = mulberry(base + i * 7919), amp = .85 + .3 * rp(), shift = (rp() - .5) * .06, zph = rp() * 6.28, zf = 3 + rp() * 3;
+      const src = t => { const f = Math.max(0, Math.min(N - 1.001, (t + shift) * FS)), k = f | 0, u = f - k;
+        return [-amp * (axs[k] * (1 - u) + axs[k+1] * u), -G + amp * (ays[k] * (1 - u) + ays[k+1] * u), 3 * Math.sin(zf * 6.28 * t + zph)]; };
+      const r = makeRun(base + i, src); r.shakeT = dur; const bins = new Float32Array(nb), ct = [];
+      while (!r.done) advance(r, (jj) => { const b = Math.floor(r.t / BIN); if (b < nb) bins[b] += Math.sqrt(jj / M); if (r.t < dur) ct.push([r.t, jj]); });
+      const zs = zn(bins); let best = -9;
+      for (let lag = -4; lag <= 4; lag++) { let c = 0; for (let b = 0; b < nb; b++) { const q = b + lag; if (q >= 0 && q < nb) c += zs[b] * za[q]; } best = Math.max(best, c / nb); }
+      sims.push({ face: r.result, w: Math.exp(5 * best), ct }); i++;
+    }
+    camHint('analyseren\u2026 ' + i + ' / 128');
+    if (i < 128) { setTimeout(chunk, 0); return; }
+    let sw = 0, sw2 = 0; for (const s of sims) { counts[s.face - 1] += s.w; sw += s.w; sw2 += s.w * s.w; }
+    const p = counts.map(c => c / sw), ess = sw * sw / sw2, top = p.indexOf(Math.max(...p));
+    const topSim = sims.reduce((a, b) => b.w > a.w ? b : a);
+    $('camRes').hidden = false;
+    $('camRow').innerHTML = p.map((v, k) => `<div class="cell${k === top ? ' top' : ''}">${k + 1}<b>${Math.round(v * 100)}%</b></div>`).join('');
+    $('camGuess').innerHTML = `Gok: ${top + 1}<small>${Math.round(p[top] * 100)}% kans</small>`;
+    $('camEss').textContent = 'eff. sims ' + Math.round(ess);
+    $('camNote').textContent = 'Dit is een schatting: een schudbeweging is chaotisch, dus zeker weten kan niemand. Hoe beter de film (stabiel, beker goed in beeld, stille kamer), hoe scherper de kans.';
+    drawCam(env, za, topSim.ct, dur, nb);
+    camHint('klaar \u00b7 ' + cm.samples.length + ' beeldjes, ' + env.filter(v => v > 0).length + ' geluidspieken geanalyseerd');
+    cm.busy = false; $('camRec').disabled = false;
+  })();
+}
+function drawCam(env, za, ct, dur) {
+  const { x, w, h } = fit($('cCam')); x.clearRect(0, 0, w, h);
+  x.strokeStyle = 'rgba(42,38,32,.15)'; x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke();
+  x.strokeStyle = '#2e9e8f'; x.lineWidth = 1.2; x.beginPath();
+  za.forEach((v, b) => { if (v > .8) { const px = b * .025 / dur * w, a = Math.min(1, v / 5) * (h / 2 - 4); x.moveTo(px, h / 2); x.lineTo(px, h / 2 - a); } }); x.stroke();
+  x.strokeStyle = '#d9822b'; x.beginPath();
+  for (const [t, jj] of ct) { const px = t / dur * w, a = Math.min(1, Math.sqrt(jj / M) / 1.6) * (h / 2 - 4); x.moveTo(px, h / 2); x.lineTo(px, h / 2 + a); } x.stroke();
+  x.fillStyle = 'rgba(125,116,98,.9)'; x.font = '9px ui-monospace,Menlo,monospace'; x.fillText('echte klappen (geluid)', 4, 10); x.fillText('simulatie-contacten', 4, h - 3);
+}
+$('bCam').onclick = openCam; $('camClose').onclick = closeCam;
+$('camRec').onclick = () => cm.rec ? stopRec() : startRec();
+window.__cm = cm;
 
 if ('serviceWorker' in navigator && /^https:|^http:\/\/localhost/.test(location.href)) navigator.serviceWorker.register('sw.js').catch(() => {});
 // startschermicoon (PNG) wordt in de app zelf getekend
