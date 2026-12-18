@@ -10,8 +10,7 @@
 <meta name="apple-mobile-web-app-title" content="Dice Shake">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="icon" href="icon-192.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
 :root{
   --bg:#ece3d0; --panel:#f4eddd; --ink:#2a2620; --mute:#7d7462; --line:#d9cdb2;
@@ -481,6 +480,17 @@ $('stage').addEventListener('pointerup', () => drag = null);
 $('stage').addEventListener('pointercancel', () => drag = null);
 
 if ('serviceWorker' in navigator && /^https:|^http:\/\/localhost/.test(location.href)) navigator.serviceWorker.register('sw.js').catch(() => {});
+// startschermicoon (PNG) wordt in de app zelf getekend
+(function () {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 180; const x = c.getContext('2d');
+    x.fillStyle = '#ece3d0'; x.fillRect(0, 0, 180, 180); x.save(); x.translate(90, 90); x.rotate(-.2);
+    x.fillStyle = '#2a2620'; x.beginPath(); x.roundRect(-46, -46, 92, 92, 15); x.fill(); x.fillStyle = '#fbf5e6';
+    for (const [a, b] of [[-1,-1],[1,-1],[0,0],[-1,1],[1,1]]) { x.beginPath(); x.arc(a * 25, b * 25, 8.5, 0, 7); x.fill(); }
+    x.restore();
+    const l = document.createElement('link'); l.rel = 'apple-touch-icon'; l.href = c.toDataURL('image/png'); document.head.appendChild(l);
+  } catch (e) {}
+})();
 renderProbs(); renderHist();
 requestAnimationFrame(frame);
 setTimeout(runBatch, 300);
