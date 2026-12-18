@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Dice Shake Test</title>
+<meta name="theme-color" content="#ece3d0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dice Shake">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{
+  --bg:#ece3d0; --panel:#f4eddd; --ink:#2a2620; --mute:#7d7462; --line:#d9cdb2;
+  --orange:#d9822b; --teal:#2e9e8f; --purple:#7a6bd0; --red:#c8452f;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+  -webkit-text-size-adjust:100%;overscroll-behavior:none}
+.app{max-width:560px;margin:0 auto;padding:max(12px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));
+  display:flex;flex-direction:column;gap:10px}
+header{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+h1{font-size:22px;letter-spacing:-.01em;margin:0;font-weight:800}
+.ver{font:11px var(--mono);color:var(--mute);flex:1}
+.clock{font:600 15px var(--mono)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ph{display:flex;align-items:center;gap:7px;padding:7px 10px;font-size:12px;font-weight:600;border-bottom:1px solid var(--line)}
+.ph span.r{margin-left:auto;font:10.5px var(--mono);color:var(--mute);font-weight:400}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block}
+.dot.o{background:var(--orange)}.dot.t{background:var(--teal)}.dot.p{background:var(--purple)}
+.stage{position:relative;height:min(92vw,520px);touch-action:none}
+canvas{display:block;width:100%;height:100%}
+.card{position:absolute;background:rgba(244,237,221,.92);border:1px solid var(--line);border-radius:8px;
+  font:10.5px var(--mono);color:var(--mute)}
+.probs{left:8px;right:8px;top:8px;padding:6px 8px}
+.probs .hd{display:flex;justify-content:space-between;margin-bottom:4px}
+.probs .row{display:grid;grid-template-columns:repeat(6,1fr);text-align:center}
+.probs .cell{padding:2px 0 5px;border-bottom:2px solid transparent}
+.probs .cell b{display:block;font:600 14px var(--sans);color:var(--ink);letter-spacing:-.01em}
+.probs .cell.top{border-bottom-color:var(--orange)}
+.info{left:8px;top:84px;padding:5px 8px;line-height:1.5}
+.info b{color:var(--orange);font-weight:600}
+.badge{position:absolute;left:8px;bottom:8px;padding:6px 12px;border-radius:999px;background:var(--panel);
+  border:1px solid var(--line);font:12px var(--sans);font-weight:600}
+.result{position:absolute;right:10px;bottom:8px;width:64px;height:64px;border-radius:14px;background:#fffaf0;
+  border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font:800 38px var(--sans);
+  color:var(--ink);opacity:0;transition:opacity .25s}
+.result.on{opacity:1}
+.mini{height:96px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{font:600 15px var(--sans);padding:13px 10px;border-radius:12px;border:1px solid var(--line);
+  background:var(--panel);color:var(--ink);touch-action:manipulation}
+button:active{transform:scale(.98)}
+button.primary{background:var(--ink);color:#fbf5e6;border-color:var(--ink);grid-column:1/3;font-size:17px;padding:15px}
+button[disabled]{opacity:.45}
+button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
+.hist{display:flex;gap:6px;flex-wrap:wrap;min-height:30px;padding:8px 10px}
+.chip{font:700 14px var(--sans);min-width:30px;text-align:center;padding:4px 8px;border-radius:8px;background:#fffaf0;border:1px solid var(--line)}
+.note{font:11px/1.5 var(--mono);color:var(--mute);margin:2px 2px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>DICE SHAKE TEST</h1>
+    <span class="ver">v1.0 · cup rigid-body</span>
+    <span class="clock" id="clk">0.00 s</span>
+  </header>
+
+  <section class="panel">
+    <div class="ph"><i class="dot o"></i>3D SIM<span class="r" id="seedLbl">fixed seed · run 1</span></div>
+    <div class="stage" id="stage">
+      <canvas id="c3"></canvas>
+      <div class="card probs">
+        <div class="hd"><span>final top face · <span id="nSims">128</span> sims</span><span id="progLbl">0 / 128</span></div>
+        <div class="row" id="probRow"></div>
+      </div>
+      <div class="card info" id="info">contacts <b>0</b><br>cup shake <b>0.0 g</b></div>
+      <div class="badge" id="status">klaar</div>
+      <div class="result" id="result">–</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><i class="dot t"></i>SHAKE<span class="r">versnelling x · y · z</span></div>
+    <div class="mini"><canvas id="cSh"></canvas></div>
+  </section>
+
+  <section class="panel">
+    <div class="ph"><i class="dot p"></i>SIM CONTACTS<span class="r" id="hitsLbl">hits 0</span></div>
+    <div class="mini"><canvas id="cTl"></canvas></div>
+  </section>
+
+  <div class="controls">
+    <button class="primary" id="bShake">Schud de beker</button>
+    <button id="bPhone">Schud met telefoon</button>
+    <button id="bBatch">128 sims</button>
+    <button id="bSpeed">Snelheid 1×</button>
+    <button id="bSound" class="on">Geluid aan</button>
+  </div>
+
+  <section class="panel">
+    <div class="ph">Laatste worpen<span class="r" id="histLbl"></span></div>
+    <div class="hist" id="hist"></div>
+  </section>
+
+  <p class="note">Tip: sleep over de 3D-weergave om te draaien. Zet de app op je beginscherm via Safari → Deel → "Zet op beginscherm".</p>
+</div>
+
+<script>
+'use strict';
+/* ───────── fysica ───────── */
+const G = 9.81, R = 0.035, H = 0.08, S = 0.016, HS = S / 2, M = 0.005;
+const INV_M = 1 / M, INV_I = 6 / (M * S * S), MU = 0.5;
+const SHAKE_T = 3.0, DT = 1 / 240, TL = 6;
+const FACES = [
+  { n: [0, 1, 0], v: 1 }, { n: [0, -1, 0], v: 6 }, { n: [1, 0, 0], v: 2 },
+  { n: [-1, 0, 0], v: 5 }, { n: [0, 0, 1], v: 3 }, { n: [0, 0, -1], v: 4 }
+];
+const VERTS = [];
+for (const a of [-1, 1]) for (const b of [-1, 1]) for (const c of [-1, 1]) VERTS.push([a * HS, b * HS, c * HS]);
+
+function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const qmul = (a, b) => [
+  a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3], a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+  a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1], a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]];
+function qrot(q, v) {
+  const w = q[0], x = q[1], y = q[2], z = q[3];
+  const tx = 2*(y*v[2]-z*v[1]), ty = 2*(z*v[0]-x*v[2]), tz = 2*(x*v[1]-y*v[0]);
+  return [v[0]+w*tx+(y*tz-z*ty), v[1]+w*ty+(z*tx-x*tz), v[2]+w*tz+(x*ty-y*tx)];
+}
+function gauss(r) { return Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(6.2831853 * r()); }
+
+function newDie(rng) {
+  let q = [gauss(rng), gauss(rng), gauss(rng), gauss(rng)];
+  const n = Math.hypot(...q); q = q.map(x => x / n);
+  return { p: [(rng() - .5) * 0.02, HS * 1.8, (rng() - .5) * 0.02], q, v: [0, 0, 0], w: [0, 0, 0] };
+}
+
+function contact(d, r, n, pen, it, cb, pt) {
+  if (pen <= 0) return;
+  d.p[0] += n[0]*pen*.5; d.p[1] += n[1]*pen*.5; d.p[2] += n[2]*pen*.5;
+  const v = d.v, w = d.w;
+  let cx = v[0] + w[1]*r[2] - w[2]*r[1], cy = v[1] + w[2]*r[0] - w[0]*r[2], cz = v[2] + w[0]*r[1] - w[1]*r[0];
+  const vn = cx*n[0] + cy*n[1] + cz*n[2];
+  if (vn >= 0) return;
+  const rn = [r[1]*n[2]-r[2]*n[1], r[2]*n[0]-r[0]*n[2], r[0]*n[1]-r[1]*n[0]];
+  const e = (it === 0 && vn < -0.4) ? 0.3 : 0;
+  const j = -(1 + e) * vn / (INV_M + INV_I * (rn[0]*rn[0] + rn[1]*rn[1] + rn[2]*rn[2]));
+  v[0] += n[0]*j*INV_M; v[1] += n[1]*j*INV_M; v[2] += n[2]*j*INV_M;
+  w[0] += INV_I*rn[0]*j; w[1] += INV_I*rn[1]*j; w[2] += INV_I*rn[2]*j;
+  if (it === 0 && cb && j > M * 0.15) cb(j, pt);
+  // wrijving
+  cx = v[0] + w[1]*r[2] - w[2]*r[1]; cy = v[1] + w[2]*r[0] - w[0]*r[2]; cz = v[2] + w[0]*r[1] - w[1]*r[0];
+  const vn2 = cx*n[0] + cy*n[1] + cz*n[2];
+  const tx = cx - n[0]*vn2, ty = cy - n[1]*vn2, tz = cz - n[2]*vn2, tm = Math.hypot(tx, ty, tz);
+  if (tm < 1e-6) return;
+  const t = [tx/tm, ty/tm, tz/tm];
+  const rt = [r[1]*t[2]-r[2]*t[1], r[2]*t[0]-r[0]*t[2], r[0]*t[1]-r[1]*t[0]];
+  let jt = tm / (INV_M + INV_I * (rt[0]*rt[0] + rt[1]*rt[1] + rt[2]*rt[2]));
+  jt = Math.min(jt, MU * j);
+  v[0] -= t[0]*jt*INV_M; v[1] -= t[1]*jt*INV_M; v[2] -= t[2]*jt*INV_M;
+  w[0] -= INV_I*rt[0]*jt; w[1] -= INV_I*rt[1]*jt; w[2] -= INV_I*rt[2]*jt;
+}
+
+function step(d, g, dt, cb) {
+  d.v[0] += g[0]*dt; d.v[1] += g[1]*dt; d.v[2] += g[2]*dt;
+  d.p[0] += d.v[0]*dt; d.p[1] += d.v[1]*dt; d.p[2] += d.v[2]*dt;
+  const dq = qmul([0, d.w[0], d.w[1], d.w[2]], d.q);
+  for (let i = 0; i < 4; i++) d.q[i] += .5 * dt * dq[i];
+  const qn = Math.hypot(...d.q); for (let i = 0; i < 4; i++) d.q[i] /= qn;
+  for (let it = 0; it < 4; it++) {
+    for (const lv of VERTS) {
+      const r = qrot(d.q, lv), px = d.p[0]+r[0], py = d.p[1]+r[1], pz = d.p[2]+r[2], pt = [px, py, pz];
+      contact(d, r, [0, 1, 0], -py, it, cb, pt);
+      contact(d, r, [0, -1, 0], py - H, it, cb, pt);
+      const rr = Math.hypot(px, pz);
+      if (rr > 1e-9) contact(d, r, [-px/rr, 0, -pz/rr], rr - R, it, cb, pt);
+    }
+  }
+  const k = 1 - 0.25 * dt; d.w[0] *= k; d.w[1] *= k; d.w[2] *= k;
+}
+
+function topFace(d, up) {
+  let best = { v: 1, dot: -2 };
+  for (const f of FACES) {
+    const n = qrot(d.q, f.n), dot = n[0]*up[0] + n[1]*up[1] + n[2]*up[2];
+    if (dot > best.dot) best = { v: f.v, dot };
+  }
+  return best;
+}
+
+function makeShake(rng) {
+  const comps = [0, 1, 2].map(() => [0, 1, 2].map(k => ({ f: 2 + rng() * 5, ph: rng() * 6.283, a: (8 + rng() * 14) * (k ? .6 : 1) })));
+  const ax = [1, 1.3, 1];
+  return t => {
+    const env = Math.max(0, Math.min(1, t / .3) * Math.min(1, (SHAKE_T - t) / .3));
+    const a = [0, 0, 0];
+    for (let i = 0; i < 3; i++) { for (const c of comps[i]) a[i] += c.a * Math.sin(6.2831853 * c.f * t + c.ph); a[i] *= env * ax[i]; }
+    return [a[0], -G + a[1], a[2]];
+  };
+}
+
+function makeRun(seed, src) {
+  const rng = mulberry(seed);
+  const die = newDie(rng);
+  return { rng, die, src: src || makeShake(rng), t: 0, contacts: [], still: 0, kicks: 0, done: false, result: 0, seed };
+}
+function advance(run, cb) {
+  const g = run.t < SHAKE_T ? run.src(run.t) : [0, -G, 0];
+  step(run.die, g, DT, cb);
+  run.t += DT;
+  if (run.t > SHAKE_T + 0.3) {
+    const d = run.die;
+    if (Math.hypot(...d.v) < .03 && Math.hypot(...d.w) < .6) run.still += DT; else run.still = 0;
+    if (run.still > .4) {
+      const r = topFace(d, [0, 1, 0]);
+      if (r.dot > .985 || run.kicks >= 6) { run.done = true; run.result = r.v; }
+      else { run.kicks++; d.v[0] += (run.rng() - .5) * .3; d.v[1] += .4; d.w[0] += (run.rng() - .5) * 12; d.w[2] += (run.rng() - .5) * 12; run.still = 0; }
+    }
+    if (run.t > SHAKE_T + 8) { run.done = true; run.result = topFace(run.die, [0, 1, 0]).v; }
+  }
+}
+
+/* ───────── UI-staat ───────── */
+const $ = id => document.getElementById(id);
+const c3 = $('c3'), cSh = $('cSh'), cTl = $('cTl');
+let run = null, mode = 'idle', speed = 1, soundOn = true, runCounter = 1, batchBusy = false;
+let trail = [], flashes = [], trace = [], hist = [], counts = [0,0,0,0,0,0], nDone = 0;
+let cam = { az: .5, el: .55 };
+let sensorG = null, sensorAt = 0, IOS = false, countdownEnd = 0;
+try { hist = JSON.parse(localStorage.getItem('dice-hist') || '[]'); } catch (e) {}
+
+function setStatus(s) { $('status').textContent = s; }
+function renderProbs() {
+  const total = nDone || 1, mx = Math.max(...counts);
+  $('probRow').innerHTML = counts.map((c, i) =>
+    `<div class="cell${nDone && c === mx ? ' top' : ''}">${i + 1}<b>${nDone ? Math.round(c / total * 100) : '–'}%</b></div>`).join('');
+  $('progLbl').textContent = nDone + ' / 128';
+}
+function renderHist() {
+  $('hist').innerHTML = hist.length ? hist.slice().reverse().map(v => `<span class="chip">${v}</span>`).join('') : '<span style="color:var(--mute);font:12px var(--mono)">nog geen worpen</span>';
+  const n = hist.length; $('histLbl').textContent = n ? n + ' worpen' : '';
+}
+
+/* ───────── batch: 128 simulaties ───────── */
+function runBatch() {
+  if (batchBusy || mode !== 'idle') return;
+  batchBusy = true; counts = [0,0,0,0,0,0]; nDone = 0; renderProbs();
+  $('bBatch').disabled = true; $('bShake').disabled = true; $('bPhone').disabled = true;
+  setStatus('128 sims…');
+  const base = 1000 * runCounter; let i = 0;
+  (function chunk() {
+    const t0 = performance.now();
+    while (i < 128 && performance.now() - t0 < 25) {
+      const r = makeRun(base + i);
+      while (!r.done) advance(r, null);
+      counts[r.result - 1]++; nDone++; i++;
+    }
+    renderProbs();
+    if (i < 128) setTimeout(chunk, 0);
+    else { batchBusy = false; $('bBatch').disabled = false; $('bShake').disabled = false; $('bPhone').disabled = false; setStatus('klaar'); }
+  })();
+}
+
+/* ───────── live worp ───────── */
+function startRun(kind) {
+  if (batchBusy || mode !== 'idle') return;
+  runCounter++;
+  $('seedLbl').textContent = 'seed ' + runCounter + ' · ' + (kind === 'phone' ? 'sensor' : 'gegenereerd');
+  const seed = (Date.now() & 0xffffff) + runCounter;
+  let src = null;
+  if (kind === 'phone') src = () => sensorG || [0, -G, 0];
+  run = makeRun(seed, src);
+  trail = []; flashes = []; trace = []; $('result').classList.remove('on');
+  $('bShake').disabled = true; $('bPhone').disabled = true; $('bBatch').disabled = true;
+  if (kind === 'phone') { mode = 'countdown'; countdownEnd = performance.now() + 2000; sensorAt = 0; sensorG = null; }
+  else mode = 'run';
+}
+function finishRun() {
+  mode = 'idle';
+  $('result').textContent = run.result; $('result').classList.add('on');
+  hist.push(run.result); hist = hist.slice(-24); renderHist();
+  try { localStorage.setItem('dice-hist', JSON.stringify(hist)); } catch (e) {}
+  $('bShake').disabled = false; $('bPhone').disabled = false; $('bBatch').disabled = false;
+  setStatus('boven: ' + run.result);
+  $('info').innerHTML = `contacts <b>${run.contacts.length}</b> / ${run.contacts.length}<br>top face <b>${run.result}</b>`;
+}
+
+/* ───────── geluid ───────── */
+let actx = null, lastBlip = 0;
+function blip(j) {
+  if (!soundOn || !actx) return;
+  const now = actx.currentTime; if (now - lastBlip < .012) return; lastBlip = now;
+  const o = actx.createOscillator(), g = actx.createGain();
+  o.type = 'triangle'; o.frequency.value = 700 + Math.random() * 1400;
+  g.gain.setValueAtTime(Math.min(.35, Math.sqrt(j / M) * .12), now);
+  g.gain.exponentialRampToValueAtTime(.001, now + .045);
+  o.connect(g).connect(actx.destination); o.start(now); o.stop(now + .05);
+}
+function ensureAudio() {
+  try { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
+}
+
+/* ───────── sensor ───────── */
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  const s = IOS ? 1 : -1;
+  sensorG = [s * a.x, s * a.y, s * a.z]; sensorAt = performance.now();
+}
+window.addEventListener('devicemotion', onMotion);
+async function phoneShake() {
+  ensureAudio();
+  IOS = typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function';
+  if (IOS) {
+    try { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') { setStatus('sensor geweigerd'); return; } }
+    catch (e) { setStatus('sensor niet beschikbaar'); return; }
+  }
+  startRun('phone');
+}
+
+/* ───────── tekenen ───────── */
+function fit(cv) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3), w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); return { x, w, h };
+}
+function rotView(v) {
+  const ca = Math.cos(cam.az), sa = Math.sin(cam.az), ce = Math.cos(cam.el), se = Math.sin(cam.el);
+  const x1 = ca * v[0] + sa * v[2], z1 = -sa * v[0] + ca * v[2];
+  return [x1, ce * v[1] - se * z1, se * v[1] + ce * z1];
+}
+function makeProj(w, h) {
+  const px = h * .62 / H, D = .3;
+  return p => { const v = rotView([p[0], p[1] - H / 2, p[2]]); const k = px * D / (D - v[2]); return [w / 2 + v[0] * k, h * .56 - v[1] * k, v[2]]; };
+}
+const PIPS = { 1: [[0,0]], 2: [[-1,-1],[1,1]], 3: [[-1,-1],[0,0],[1,1]], 4: [[-1,-1],[-1,1],[1,-1],[1,1]],
+  5: [[-1,-1],[-1,1],[0,0],[1,-1],[1,1]], 6: [[-1,-1],[-1,0],[-1,1],[1,-1],[1,0],[1,1]] };
+
+function draw3d() {
+  const { x, w, h } = fit(c3); x.clearRect(0, 0, w, h);
+  const P = makeProj(w, h);
+  const ring = (y, a) => { x.beginPath(); for (let i = 0; i <= 32; i++) { const t = i / 32 * 6.2832, q = P([R * Math.cos(t), y, R * Math.sin(t)]); i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); }
+    x.strokeStyle = `rgba(42,38,32,${a})`; x.lineWidth = 1; x.stroke(); };
+  // bodem
+  x.beginPath(); for (let i = 0; i <= 32; i++) { const t = i / 32 * 6.2832, q = P([R * Math.cos(t), 0, R * Math.sin(t)]); i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); }
+  x.fillStyle = 'rgba(42,38,32,.06)'; x.fill();
+  for (const y of [0, H * .25, H * .5, H * .75, H]) ring(y, y === H || y === 0 ? .45 : .22);
+  x.strokeStyle = 'rgba(42,38,32,.22)'; x.beginPath();
+  for (let i = 0; i < 14; i++) { const t = i / 14 * 6.2832, a = P([R * Math.cos(t), 0, R * Math.sin(t)]), b = P([R * Math.cos(t), H, R * Math.sin(t)]); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); }
+  x.stroke();
+  if (!run) return;
+  const d = run.die;
+  // spoor
+  if (trail.length > 1) {
+    x.beginPath(); trail.forEach((p, i) => { const q = P(p.p); i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]); });
+    x.strokeStyle = 'rgba(217,130,43,.8)'; x.lineWidth = 1.6; x.stroke();
+  }
+  // dobbelsteen
+  const faces = [];
+  for (const f of FACES) {
+    const nw = qrot(d.q, f.n), nv = rotView(nw);
+    const ai = f.n.findIndex(c => c !== 0), tu = [0, 0, 0], tw = [0, 0, 0];
+    tu[(ai + 1) % 3] = 1; tw[(ai + 2) % 3] = 1;
+    const sgn = f.n[ai];
+    const corner = (a, b) => { const l = [f.n[0]*HS + (tu[0]*a + tw[0]*b)*HS, f.n[1]*HS + (tu[1]*a + tw[1]*b)*HS, f.n[2]*HS + (tu[2]*a + tw[2]*b)*HS];
+      const r = qrot(d.q, l); return [d.p[0]+r[0], d.p[1]+r[1], d.p[2]+r[2]]; };
+    const cs = [corner(1, 1), corner(1, -1), corner(-1, -1), corner(-1, 1)].map(P);
+    const cen = P([d.p[0] + nw[0]*HS, d.p[1] + nw[1]*HS, d.p[2] + nw[2]*HS]);
+    faces.push({ f, nv, cs, z: cen[2], nw, tu, tw, sgn });
+  }
+  faces.filter(f => f.nv[2] > 0).sort((a, b) => a.z - b.z).forEach(F => {
+    const shade = 0.78 + 0.22 * Math.max(0, F.nv[1] * .6 + F.nv[2] * .5 + F.nv[0] * .2);
+    x.beginPath(); F.cs.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); x.closePath();
+    x.fillStyle = `rgb(${Math.round(250 * shade)},${Math.round(246 * shade)},${Math.round(232 * shade)})`; x.fill();
+    x.strokeStyle = 'rgba(42,38,32,.55)'; x.lineWidth = 1; x.stroke();
+    x.fillStyle = '#2a2620';
+    for (const [pu, pw] of PIPS[F.f.v]) {
+      x.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const t = k / 10 * 6.2832, du = pu * .52 + Math.cos(t) * .17, dw = pw * .52 + Math.sin(t) * .17;
+        const l = [F.f.n[0]*HS + (F.tu[0]*du + F.tw[0]*dw)*HS, F.f.n[1]*HS + (F.tu[1]*du + F.tw[1]*dw)*HS, F.f.n[2]*HS + (F.tu[2]*du + F.tw[2]*dw)*HS];
+        const r = qrot(d.q, l), q = P([d.p[0]+r[0], d.p[1]+r[1], d.p[2]+r[2]]); k ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]);
+      }
+      x.fill();
+    }
+  });
+  // contactflitsen
+  for (const fl of flashes) {
+    const age = run.t - fl.t; if (age > .18) continue;
+    const q = P(fl.pt), s = 5 + age * 90;
+    x.beginPath(); x.arc(q[0], q[1], s, 0, 6.2832); x.strokeStyle = `rgba(46,158,143,${.8 * (1 - age / .18)})`; x.lineWidth = 2; x.stroke();
+  }
+  // snelheidslabel
+  const sp = Math.hypot(...d.v), q = P(d.p);
+  x.font = '10px ui-monospace,Menlo,monospace'; x.fillStyle = 'rgba(244,237,221,.92)';
+  const txt = `die · v ${sp.toFixed(2)} m/s`, tw = x.measureText(txt).width + 10;
+  x.fillRect(q[0] - tw - 26, q[1] - 40, tw, 16); x.strokeStyle = 'rgba(42,38,32,.4)'; x.lineWidth = 1;
+  x.strokeRect(q[0] - tw - 26, q[1] - 40, tw, 16);
+  x.beginPath(); x.moveTo(q[0] - 26, q[1] - 32); x.lineTo(q[0], q[1] - 4); x.stroke();
+  x.fillStyle = '#2a2620'; x.fillText(txt, q[0] - tw - 21, q[1] - 28);
+}
+
+function drawShake() {
+  const { x, w, h } = fit(cSh); x.clearRect(0, 0, w, h);
+  x.strokeStyle = 'rgba(42,38,32,.15)'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.stroke();
+  const cols = ['#d9822b', '#2e9e8f', '#7a6bd0'];
+  for (let a = 0; a < 3; a++) {
+    x.beginPath(); trace.forEach((s, i) => { const px = s.t / TL * w, py = h / 2 - Math.max(-1, Math.min(1, s.g[a] / 40)) * (h / 2 - 4); i ? x.lineTo(px, py) : x.moveTo(px, py); });
+    x.strokeStyle = cols[a]; x.lineWidth = 1.2; x.stroke();
+  }
+  if (!trace.length) { x.fillStyle = 'rgba(125,116,98,.8)'; x.font = '11px ui-monospace,Menlo,monospace'; x.fillText('wacht op worp…', 10, h / 2 - 6); }
+}
+function drawTimeline() {
+  const { x, w, h } = fit(cTl); x.clearRect(0, 0, w, h);
+  x.strokeStyle = 'rgba(42,38,32,.15)'; x.lineWidth = 1;
+  for (let s = 0; s <= TL; s++) { x.beginPath(); x.moveTo(s / TL * w, h - 12); x.lineTo(s / TL * w, h - 8); x.stroke(); }
+  x.fillStyle = 'rgba(125,116,98,.9)'; x.font = '9px ui-monospace,Menlo,monospace';
+  for (let s = 0; s <= TL; s += 2) x.fillText(s + 's', Math.min(w - 16, s / TL * w + 2), h - 1);
+  if (!run) return;
+  x.strokeStyle = '#d9822b'; x.lineWidth = 1.4; x.beginPath();
+  for (const c of run.contacts) { const px = c.t / TL * w, a = Math.min(1, Math.sqrt(c.j / M) / 1.6) * (h - 22); x.moveTo(px, h - 14); x.lineTo(px, h - 14 - a); }
+  x.stroke();
+  x.strokeStyle = '#2a2620'; x.lineWidth = 1.2; const cx = Math.min(run.t, TL) / TL * w; x.beginPath(); x.moveTo(cx, 2); x.lineTo(cx, h - 14); x.stroke();
+}
+
+/* ───────── hoofdlus ───────── */
+let last = performance.now(), acc = 0, uiTick = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (mode === 'countdown') {
+    const left = (countdownEnd - now) / 1000;
+    setStatus(left > 0 ? 'Houd klaar… ' + Math.ceil(left) : 'SCHUD!');
+    if (left <= 0) { mode = 'run'; speed = 1; $('bSpeed').textContent = 'Snelheid 1×'; }
+  }
+  if (mode === 'run' && run) {
+    acc += dt * speed;
+    let n = 0;
+    while (acc >= DT && n < 40 && !run.done) {
+      advance(run, (j, pt) => { run.contacts.push({ t: run.t, j }); flashes.push({ t: run.t, pt }); blip(j); });
+      acc -= DT; n++; run.steps = (run.steps || 0) + 1;
+      if (run.steps % 8 === 0) {
+        trail.push({ p: run.die.p.slice(), t: run.t });
+        while (trail.length && run.t - trail[0].t > 1.2) trail.shift();
+        const g = run.t < SHAKE_T ? run.src(run.t) : [0, -G, 0];
+        trace.push({ t: run.t, g: [g[0], g[1] + G, g[2]] });
+      }
+    }
+    if (flashes.length > 40) flashes.splice(0, flashes.length - 40);
+    $('clk').textContent = run.t.toFixed(2) + ' s';
+    const phase = run.t < SHAKE_T ? 'schudden' : 'uitrollen';
+    setStatus(phase + (speed < 1 ? ' · slow ' + speed + '×' : ''));
+    if (!(uiTick++ % 4)) {
+      const g = run.t < SHAKE_T ? run.src(run.t) : [0, -G, 0];
+      const mag = Math.hypot(g[0], g[1] + G, g[2]) / G;
+      $('info').innerHTML = `contacts <b>${run.contacts.length}</b><br>cup shake <b>${mag.toFixed(1)} g</b>`;
+      $('hitsLbl').textContent = 'hits ' + run.contacts.length;
+    }
+    if (run.done) { $('hitsLbl').textContent = 'hits ' + run.contacts.length; finishRun(); }
+  }
+  draw3d(); drawShake(); drawTimeline();
+  requestAnimationFrame(frame);
+}
+
+/* ───────── events ───────── */
+$('bShake').onclick = () => { ensureAudio(); startRun('auto'); };
+$('bPhone').onclick = phoneShake;
+$('bBatch').onclick = () => { runCounter++; runBatch(); };
+$('bSpeed').onclick = () => { speed = speed === 1 ? .25 : 1; $('bSpeed').textContent = 'Snelheid ' + (speed === 1 ? '1×' : '0.25×'); };
+$('bSound').onclick = () => { soundOn = !soundOn; $('bSound').textContent = soundOn ? 'Geluid aan' : 'Geluid uit'; $('bSound').classList.toggle('on', soundOn); ensureAudio(); };
+let drag = null;
+$('stage').addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, az: cam.az, el: cam.el }; $('stage').setPointerCapture(e.pointerId); });
+$('stage').addEventListener('pointermove', e => { if (!drag) return; cam.az = drag.az + (e.clientX - drag.x) * .01; cam.el = Math.max(.05, Math.min(1.45, drag.el + (e.clientY - drag.y) * .008)); });
+$('stage').addEventListener('pointerup', () => drag = null);
+$('stage').addEventListener('pointercancel', () => drag = null);
+
+if ('serviceWorker' in navigator && /^https:|^http:\/\/localhost/.test(location.href)) navigator.serviceWorker.register('sw.js').catch(() => {});
+renderProbs(); renderHist();
+requestAnimationFrame(frame);
+setTimeout(runBatch, 300);
+window.__dice = { startRun, get run() { return run; }, get counts() { return counts; }, get mode() { return mode; } };
+</script>
+</body>
+</html>
