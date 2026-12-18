@@ -107,7 +107,7 @@ button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
   </section>
 
   <div class="controls">
-    <button class="primary cam" id="bCam">Film de beker (AI-gok)</button>
+    <button class="primary cam" id="bCam">Film de beker (modelgok)</button>
     <button class="primary" id="bShake">Schud de beker</button>
     <button id="bPhone">Schud met telefoon</button>
     <button id="bBatch">128 sims</button>
@@ -131,7 +131,7 @@ button.on{background:#fffaf0;border-color:var(--orange);color:var(--orange)}
     <button class="primary" id="camRec" style="grid-column:auto">Start opname</button>
     <section class="panel camres" id="camRes" hidden>
       <div class="probs" style="position:static;background:none;border:0;padding:0">
-        <div class="hd" style="display:flex;justify-content:space-between;font:10.5px var(--mono);color:var(--mute)"><span>kans per getal · 128 sims gewogen op geluid</span><span id="camEss"></span></div>
+        <div class="hd" style="display:flex;justify-content:space-between;font:10.5px var(--mono);color:var(--mute)"><span>relatief modelgewicht · 128 sims gewogen op geluid</span><span id="camEss"></span></div>
         <div class="row" id="camRow" style="display:grid;grid-template-columns:repeat(6,1fr);text-align:center"></div>
       </div>
       <div class="guess" id="camGuess"></div>
@@ -265,6 +265,9 @@ let run = null, mode = 'idle', speed = 1, soundOn = true, runCounter = 1, batchB
 let trail = [], flashes = [], trace = [], hist = [], counts = [0,0,0,0,0,0], nDone = 0;
 let cam = { az: .5, el: .55 };
 let sensorG = null, sensorAt = 0, IOS = false, countdownEnd = 0;
+const sensorSamples = [];
+const MAX_SENSOR_SAMPLES = 900;
+let phoneStartAt = 0;
 try { hist = JSON.parse(localStorage.getItem('dice-hist') || '[]'); } catch (e) {}
 
 function setStatus(s) { $('status').textContent = s; }
@@ -306,11 +309,15 @@ function startRun(kind) {
   $('seedLbl').textContent = 'seed ' + runCounter + ' · ' + (kind === 'phone' ? 'sensor' : 'gegenereerd');
   const seed = (Date.now() & 0xffffff) + runCounter;
   let src = null;
-  if (kind === 'phone') src = () => sensorG || [0, -G, 0];
+  if (kind === 'phone') src = t => samplePhoneAcceleration(phoneStartAt + t * 1000);
   run = makeRun(seed, src);
+  if (kind === 'phone') run.phoneSensor = true;
   trail = []; flashes = []; trace = []; $('result').classList.remove('on');
   $('bShake').disabled = true; $('bPhone').disabled = true; $('bBatch').disabled = true;
-  if (kind === 'phone') { mode = 'countdown'; countdownEnd = performance.now() + 2000; sensorAt = 0; sensorG = null; }
+  if (kind === 'phone') {
+    sensorSamples.length = 0; sensorAt = 0; sensorG = null;
+    mode = 'countdown'; countdownEnd = performance.now() + 2000;
+  }
   else mode = 'run';
 }
 function finishRun() {
@@ -340,9 +347,35 @@ function ensureAudio() {
 
 /* ───────── sensor ───────── */
 function onMotion(e) {
-  const a = e.accelerationIncludingGravity; if (!a || a.x == null) return;
+  const a = e.accelerationIncludingGravity;
+  if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.y) || !Number.isFinite(a.z)) return;
   const s = IOS ? 1 : -1;
-  sensorG = [s * a.x, s * a.y, s * a.z]; sensorAt = performance.now();
+  const at = performance.now();
+  sensorG = [s * a.x, s * a.y, s * a.z]; sensorAt = at;
+  sensorSamples.push({ at, g: sensorG });
+  if (sensorSamples.length > MAX_SENSOR_SAMPLES) sensorSamples.splice(0, sensorSamples.length - MAX_SENSOR_SAMPLES);
+}
+function samplePhoneAcceleration(targetAt) {
+  const fallback = [0, -G, 0];
+  const samples = sensorSamples;
+  if (!samples.length) return fallback;
+  let lo = 0, hi = samples.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].at < targetAt) lo = mid + 1;
+    else hi = mid;
+  }
+  const after = samples[lo];
+  const before = lo > 0 ? samples[lo - 1] : null;
+  if (targetAt <= samples[0].at) return samples[0].at - targetAt <= 180 ? samples[0].g : fallback;
+  const latest = samples[samples.length - 1];
+  if (targetAt >= latest.at) return targetAt - latest.at <= 180 ? latest.g : fallback;
+  if (!before) return Math.abs(after.at - targetAt) <= 180 ? after.g : fallback;
+  const gap = after.at - before.at;
+  if (gap <= 0 || gap > 250) return fallback;
+  const ratio = (targetAt - before.at) / gap;
+  if (ratio < 0 || ratio > 1) return fallback;
+  return before.g.map((value, i) => value + (after.g[i] - value) * ratio);
 }
 window.addEventListener('devicemotion', onMotion);
 async function phoneShake() {
@@ -467,7 +500,11 @@ function frame(now) {
   if (mode === 'countdown') {
     const left = (countdownEnd - now) / 1000;
     setStatus(left > 0 ? 'Houd klaar… ' + Math.ceil(left) : 'SCHUD!');
-    if (left <= 0) { mode = 'run'; speed = 1; $('bSpeed').textContent = 'Snelheid 1×'; }
+    if (left <= 0) {
+      mode = 'run';
+      if (run && run.phoneSensor) phoneStartAt = now;
+      speed = 1; $('bSpeed').textContent = 'Snelheid 1×';
+    }
   }
   if (mode === 'run' && run) {
     acc += dt * speed;
@@ -606,9 +643,9 @@ function analyseCam() {
     const topSim = sims.reduce((a, b) => b.w > a.w ? b : a);
     $('camRes').hidden = false;
     $('camRow').innerHTML = p.map((v, k) => `<div class="cell${k === top ? ' top' : ''}">${k + 1}<b>${Math.round(v * 100)}%</b></div>`).join('');
-    $('camGuess').innerHTML = `Gok: ${top + 1}<small>${Math.round(p[top] * 100)}% kans</small>`;
+    $('camGuess').innerHTML = `Modeltop: ${top + 1}<small>${Math.round(p[top] * 100)}% gewicht</small>`;
     $('camEss').textContent = 'eff. sims ' + Math.round(ess);
-    $('camNote').textContent = 'Dit is een schatting: een schudbeweging is chaotisch, dus zeker weten kan niemand. Hoe beter de film (stabiel, beker goed in beeld, stille kamer), hoe scherper de kans.';
+    $('camNote').textContent = 'Dit percentage is relatief modelgewicht binnen deze 128 simulaties, geen gemeten of gekalibreerde winkans. De uitkomst hangt af van de simulatie-aannames, sensor-/geluidskwaliteit en de opname.';
     drawCam(env, za, topSim.ct, dur, nb);
     camHint('klaar \u00b7 ' + cm.samples.length + ' beeldjes, ' + env.filter(v => v > 0).length + ' geluidspieken geanalyseerd');
     cm.busy = false; $('camRec').disabled = false;
